@@ -1,3 +1,4 @@
+
 import os
 from dotenv import load_dotenv
 import logging
@@ -11,18 +12,20 @@ from pydantic import BaseModel, ValidationError
 from fastapi import FastAPI, HTTPException, Request
 
 
+# Load environment variables
+load_dotenv(dotenv_path=".env")
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
+
+if not WEBHOOK_SECRET:
+    raise ValueError("WEBHOOK_SECRET is missing from .env file")
+
+
 # Logging configuration
 logging.basicConfig(
     filename="webhook.log",
     level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(message)s"
 )
-
-
-load_dotenv(dotenv_path=".env")
-WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
-if not WEBHOOK_SECRET:
-    raise ValueError("WEBHOOK_SECRET is missing from .env file")
 
 
 app = FastAPI()
@@ -55,8 +58,24 @@ def create_table():
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             source TEXT,
             payload TEXT,
-            received_at TEXT
+            received_at TEXT,
+            delivery_id TEXT
         )
+    """)
+
+    # Update an existing database if needed
+    cursor = conn.execute("PRAGMA table_info(events)")
+    columns = [row[1] for row in cursor.fetchall()]
+
+    if "delivery_id" not in columns:
+        conn.execute(
+            "ALTER TABLE events ADD COLUMN delivery_id TEXT"
+        )
+
+    # Prevent duplicate delivery IDs
+    conn.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_events_delivery_id
+        ON events(delivery_id)
     """)
 
     conn.commit()
@@ -78,12 +97,20 @@ async def receive_webhook(request: Request):
     logging.info("Webhook request received")
 
     signature = request.headers.get("X-Hub-Signature-256")
+    delivery_id = request.headers.get("X-GitHub-Delivery")
 
     if not signature:
         logging.warning("Webhook rejected: Missing signature")
         raise HTTPException(
             status_code=401,
             detail="Missing signature"
+        )
+
+    if not delivery_id:
+        logging.warning("Webhook rejected: Missing delivery ID")
+        raise HTTPException(
+            status_code=400,
+            detail="Missing delivery ID"
         )
 
     payload = await request.body()
@@ -108,24 +135,34 @@ async def receive_webhook(request: Request):
             detail="Invalid webhook data"
         )
 
-    # Database error handling
+    # Save webhook with duplicate prevention
     conn = None
 
     try:
         conn = sqlite3.connect("events.db")
 
-        conn.execute(
-            "INSERT INTO events (source, payload, received_at) VALUES (?, ?, ?)",
+        cursor = conn.execute(
+            """
+            INSERT OR IGNORE INTO events
+            (source, payload, received_at, delivery_id)
+            VALUES (?, ?, ?, ?)
+            """,
             (
                 "GitHub",
                 json.dumps(validated_data.model_dump()),
-                datetime.now().isoformat()
+                datetime.now().isoformat(),
+                delivery_id
             )
         )
 
         conn.commit()
-        conn.close()
-        conn = None
+
+        if cursor.rowcount == 0:
+            logging.info("Duplicate webhook delivery ignored")
+
+            return {
+                "message": "Duplicate webhook ignored"
+            }
 
     except sqlite3.Error:
         logging.exception("Database error while saving webhook")
@@ -138,7 +175,11 @@ async def receive_webhook(request: Request):
             detail="Database error"
         )
 
-    logging.info("Webhook event saved to database successfully")
+    finally:
+        if conn:
+            conn.close()
+
+    logging.info("Webhook event saved successfully")
 
     return {
         "message": "Webhook received and saved successfully"
@@ -152,7 +193,6 @@ def get_events():
     conn = sqlite3.connect("events.db")
 
     cursor = conn.execute("SELECT * FROM events")
-
     events = cursor.fetchall()
 
     conn.close()
