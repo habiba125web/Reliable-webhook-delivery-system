@@ -2,3 +2,6 @@
 __pycache__/
 *.pyc
 events.db
+webhook.log
+.env
+.vscode/
