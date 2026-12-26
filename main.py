@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException, Request, BackgroundTasks
 # Load environment variables
 load_dotenv(dotenv_path=".env")
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
+logging.info("Webhook secret loaded: %s", bool(WEBHOOK_SECRET))
 DATABASE_URL = os.getenv("DATABASE_URL")
 
 if not WEBHOOK_SECRET:
