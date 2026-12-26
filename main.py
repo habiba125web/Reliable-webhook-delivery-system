@@ -31,7 +31,7 @@ load_dotenv(dotenv_path=".env")
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
 DATABASE_URL = os.getenv("DATABASE_URL")
 
-logging.info("Webhook secret loaded: %s", bool(WEBHOOK_SECRET))
+logging.warning("Webhook secret loaded: %s", bool(WEBHOOK_SECRET))
 
 if not WEBHOOK_SECRET:
     raise ValueError("WEBHOOK_SECRET is missing")
