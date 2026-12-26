@@ -1,6 +1,6 @@
 
 import os
-from dotenv import load_dotenv
+import sys
 import logging
 import hmac
 import hashlib
@@ -9,29 +9,41 @@ import psycopg
 import time
 
 from datetime import datetime
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, BackgroundTasks
-
-
-# Load environment variables
-load_dotenv(dotenv_path=".env")
-WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
-logging.info("Webhook secret loaded: %s", bool(WEBHOOK_SECRET))
-DATABASE_URL = os.getenv("DATABASE_URL")
-
-if not WEBHOOK_SECRET:
-    raise ValueError("WEBHOOK_SECRET is missing from .env file")
-if not DATABASE_URL:
-    raise ValueError("DATABASE_URL is missing from .env file")
 
 
 # Logging configuration
 logging.basicConfig(
-    filename="webhook.log",
     level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s"
+    format="%(asctime)s - %(levelname)s - %(message)s",
+    handlers=[
+        logging.StreamHandler(sys.stdout),
+        logging.FileHandler("webhook.log")
+    ],
+    force=True
 )
 
+
+# Load environment variables
+load_dotenv(dotenv_path=".env")
+
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+logging.info("Webhook secret loaded: %s", bool(WEBHOOK_SECRET))
+
+if not WEBHOOK_SECRET:
+    raise ValueError("WEBHOOK_SECRET is missing")
+
+if not DATABASE_URL:
+    raise ValueError("DATABASE_URL is missing")
+
+
 app = FastAPI()
+
+
+# Database connection
 def get_connection():
     return psycopg.connect(DATABASE_URL)
 
@@ -66,11 +78,9 @@ def create_table():
 create_table()
 
 
-
-
 # Process webhook event
 def process_event(event_id):
-    logging.info(f"Processing started for event: {event_id}")
+    logging.info("Processing started for event: %s", event_id)
 
     with get_connection() as conn:
         event = conn.execute(
@@ -84,18 +94,18 @@ def process_event(event_id):
         event_type, payload = event
         data = json.loads(payload)
 
-        logging.info(f"Event type: {event_type}")
+        logging.info("Event type: %s", event_type)
 
         if event_type == "push":
             logging.info(
-                f"Processing GitHub push event for repository: "
-                f"{data['repository']['name']}"
+                "Processing GitHub push event for repository: %s",
+                data["repository"]["name"]
             )
 
         elif event_type == "star":
             logging.info(
-                f"Processing GitHub star event for repository: "
-                f"{data['repository']['name']}"
+                "Processing GitHub star event for repository: %s",
+                data["repository"]["name"]
             )
 
         else:
@@ -106,7 +116,7 @@ def process_event(event_id):
             ("processed", event_id)
         )
 
-    logging.info(f"Event processed successfully: {event_id}")
+    logging.info("Event processed successfully: %s", event_id)
 
 
 # Retry failed processing
@@ -116,7 +126,9 @@ def process_with_retries(event_id):
     for attempt in range(4):
         try:
             logging.info(
-                f"Attempt {attempt + 1} for event: {event_id}"
+                "Attempt %s for event: %s",
+                attempt + 1,
+                event_id
             )
 
             process_event(event_id)
@@ -124,13 +136,17 @@ def process_with_retries(event_id):
 
         except Exception:
             logging.exception(
-                f"Attempt {attempt + 1} failed for event: {event_id}"
+                "Attempt %s failed for event: %s",
+                attempt + 1,
+                event_id
             )
 
             if attempt < 3:
                 delay = delays[attempt]
                 logging.info(
-                    f"Retrying event {event_id} after {delay} seconds"
+                    "Retrying event %s after %s seconds",
+                    event_id,
+                    delay
                 )
                 time.sleep(delay)
 
@@ -141,10 +157,9 @@ def process_with_retries(event_id):
         )
 
     logging.error(
-        f"Event permanently failed after 4 attempts: {event_id}"
+        "Event permanently failed after 4 attempts: %s",
+        event_id
     )
-
-    
 
 
 # Receive and store webhook
@@ -161,17 +176,26 @@ async def receive_webhook(
 
     if not signature:
         logging.warning("Webhook rejected: Missing signature")
-        raise HTTPException(status_code=401, detail="Missing signature")
+        raise HTTPException(
+            status_code=401,
+            detail="Missing signature"
+        )
 
     if not delivery_id:
         logging.warning("Webhook rejected: Missing delivery ID")
-        raise HTTPException(status_code=400, detail="Missing delivery ID")
+        raise HTTPException(
+            status_code=400,
+            detail="Missing delivery ID"
+        )
 
     payload = await request.body()
 
     if not verify_signature(payload, signature):
         logging.warning("Webhook rejected: Invalid signature")
-        raise HTTPException(status_code=401, detail="Invalid signature")
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid signature"
+        )
 
     logging.info("Webhook signature verified successfully")
 
@@ -185,9 +209,10 @@ async def receive_webhook(
 
     except (json.JSONDecodeError, ValueError):
         logging.warning("Webhook rejected: Invalid webhook data")
-        raise HTTPException(status_code=400, detail="Invalid webhook data")
-
-    conn = None
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid webhook data"
+        )
 
     try:
         with get_connection() as conn:
@@ -219,12 +244,17 @@ async def receive_webhook(
 
     except psycopg.Error:
         logging.exception("Database error while saving webhook")
-        raise HTTPException(status_code=500, detail="Database error")
+        raise HTTPException(
+            status_code=500,
+            detail="Database error"
+        )
 
-    # Schedule retry-enabled background processing
     background_tasks.add_task(process_with_retries, event_id)
 
-    logging.info(f"Background task scheduled for event: {event_id}")
+    logging.info(
+        "Background task scheduled for event: %s",
+        event_id
+    )
 
     return {
         "message": "Webhook received and saved successfully",
