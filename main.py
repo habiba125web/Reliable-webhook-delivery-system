@@ -87,7 +87,7 @@ create_table()
 
 
 
-# Process webhook event
+
 # Process webhook event
 def process_event(event_id):
     
