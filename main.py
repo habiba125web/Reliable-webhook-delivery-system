@@ -48,6 +48,9 @@ if not DATABASE_URL:
 
 
 app = FastAPI()
+@app.get("/")
+def home():
+    return {"message": "Webhook Delivery System is running"}
 
 
 # Database connection
