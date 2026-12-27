@@ -8,7 +8,7 @@ import json
 import psycopg
 import time
 
-from datetime import datetime
+from datetime import datetime, timezone
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, BackgroundTasks
 
@@ -28,10 +28,17 @@ logging.basicConfig(
 # Load environment variables
 load_dotenv(dotenv_path=".env")
 
-WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
-DATABASE_URL = os.getenv("DATABASE_URL")
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "").strip()
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
-logging.warning("Webhook secret loaded: %s", bool(WEBHOOK_SECRET))
+logging.warning(
+    "Webhook secret loaded: %s",
+    bool(WEBHOOK_SECRET)
+)
+logging.warning(
+    "Secret fingerprint: %s",
+    hashlib.sha256(WEBHOOK_SECRET.encode()).hexdigest()[:12]
+)
 
 if not WEBHOOK_SECRET:
     raise ValueError("WEBHOOK_SECRET is missing")
@@ -50,8 +57,16 @@ def get_connection():
 
 # Verify GitHub signature
 def verify_signature(payload: bytes, signature: str):
+    if not signature:
+        return False
+
+    signature = signature.strip()
+
+    if not signature.startswith("sha256="):
+        return False
+
     expected_signature = "sha256=" + hmac.new(
-        WEBHOOK_SECRET.encode(),
+        WEBHOOK_SECRET.encode("utf-8"),
         payload,
         hashlib.sha256
     ).hexdigest()
@@ -143,11 +158,13 @@ def process_with_retries(event_id):
 
             if attempt < 3:
                 delay = delays[attempt]
+
                 logging.info(
                     "Retrying event %s after %s seconds",
                     event_id,
                     delay
                 )
+
                 time.sleep(delay)
 
     with get_connection() as conn:
@@ -188,8 +205,10 @@ async def receive_webhook(
             detail="Missing delivery ID"
         )
 
+    # Read the original raw request body
     payload = await request.body()
 
+    # Verify GitHub signature
     if not verify_signature(payload, signature):
         logging.warning("Webhook rejected: Invalid signature")
         raise HTTPException(
@@ -199,6 +218,7 @@ async def receive_webhook(
 
     logging.info("Webhook signature verified successfully")
 
+    # Validate payload
     try:
         data = json.loads(payload)
 
@@ -214,6 +234,7 @@ async def receive_webhook(
             detail="Invalid webhook data"
         )
 
+    # Save webhook in PostgreSQL
     try:
         with get_connection() as conn:
             cursor = conn.execute(
@@ -228,7 +249,7 @@ async def receive_webhook(
                     "GitHub",
                     event_type,
                     json.dumps(data),
-                    datetime.now().isoformat(),
+                    datetime.now(timezone.utc).isoformat(),
                     delivery_id,
                     "pending"
                 )
@@ -249,7 +270,11 @@ async def receive_webhook(
             detail="Database error"
         )
 
-    background_tasks.add_task(process_with_retries, event_id)
+    # Schedule background processing
+    background_tasks.add_task(
+        process_with_retries,
+        event_id
+    )
 
     logging.info(
         "Background task scheduled for event: %s",
@@ -273,7 +298,9 @@ def get_events(status: str = None):
                 (status,)
             )
         else:
-            cursor = conn.execute("SELECT * FROM events")
+            cursor = conn.execute(
+                "SELECT * FROM events"
+            )
 
         events = cursor.fetchall()
 
