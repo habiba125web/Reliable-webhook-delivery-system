@@ -110,8 +110,7 @@ def process_event(event_id):
         data = json.loads(payload)
 
         logging.info("Event type: %s", event_type)
-        # TEMPORARY RETRY TEST
-        raise ValueError("Testing retry mechanism")
+        
 
         if event_type == "push":
             logging.info(
