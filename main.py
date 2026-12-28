@@ -29,6 +29,7 @@ logging.basicConfig(
 load_dotenv(dotenv_path=".env")
 
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "").strip()
+RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "").strip()
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
 logging.warning(
@@ -40,6 +41,8 @@ logging.warning(
     hashlib.sha256(WEBHOOK_SECRET.encode()).hexdigest()[:12]
 )
 
+if not WEBHOOK_SECRET:
+    raise ValueError("WEBHOOK_SECRET is missing")
 if not WEBHOOK_SECRET:
     raise ValueError("WEBHOOK_SECRET is missing")
 
@@ -75,6 +78,20 @@ def verify_signature(payload: bytes, signature: str):
     ).hexdigest()
 
     return hmac.compare_digest(expected_signature, signature)
+
+
+# Verify Razorpay webhook signature
+def verify_razorpay_signature(payload: bytes, signature: str):
+    if not signature:
+        return False
+
+    expected_signature = hmac.new(
+        RAZORPAY_WEBHOOK_SECRET.encode("utf-8"),
+        payload,
+        hashlib.sha256
+    ).hexdigest()
+
+    return hmac.compare_digest(expected_signature, signature.strip())
 
 
 # Create database table
@@ -291,6 +308,89 @@ async def receive_webhook(
         "status": "pending"
     }
 
+# Receive and store Razorpay webhook
+@app.post("/webhook/razorpay")
+async def receive_razorpay_webhook(request: Request):
+
+    logging.info("Razorpay webhook request received")
+
+    signature = request.headers.get("X-Razorpay-Signature")
+
+    if not signature:
+        raise HTTPException(
+            status_code=401,
+            detail="Missing Razorpay signature"
+        )
+
+    # Read original raw request body
+    payload = await request.body()
+
+    # Verify Razorpay signature
+    if not verify_razorpay_signature(payload, signature):
+        logging.warning("Invalid Razorpay signature")
+
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid Razorpay signature"
+        )
+
+    # Validate JSON payload
+    try:
+        data = json.loads(payload)
+
+        if not isinstance(data, dict):
+            raise ValueError("Invalid payload")
+
+    except (json.JSONDecodeError, ValueError):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid webhook data"
+        )
+
+    event_type = data.get("event")
+
+    if not event_type:
+        raise HTTPException(
+            status_code=400,
+            detail="Missing event type"
+        )
+
+    # Save event in PostgreSQL
+    try:
+        with get_connection() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO events
+                (source, event_type, payload, received_at, delivery_id, status)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    "Razorpay",
+                    event_type,
+                    json.dumps(data),
+                    datetime.now(timezone.utc).isoformat(),
+                    None,
+                    "pending"
+                )
+            )
+
+            event_id = cursor.fetchone()[0]
+
+    except psycopg.Error:
+        logging.exception("Database error while saving Razorpay event")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Database error"
+        )
+
+    return {
+        "message": "Razorpay webhook received and saved successfully",
+        "event_id": event_id,
+        "event_type": event_type,
+        "status": "pending"
+    }
 
 # Display saved events with optional status filter
 @app.get("/events")
