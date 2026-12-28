@@ -94,7 +94,7 @@ def verify_razorpay_signature(payload: bytes, signature: str):
     return hmac.compare_digest(expected_signature, signature.strip())
 
 
-# Create database table
+# Create database tables
 def create_table():
     with get_connection() as conn:
         conn.execute("""
@@ -109,8 +109,19 @@ def create_table():
             )
         """)
 
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS orders (
+                order_id TEXT PRIMARY KEY,
+                payment_id TEXT,
+                amount BIGINT,
+                currency TEXT,
+                status TEXT,
+                updated_at TEXT
+            )
+        """)
 
 create_table()
+
 
 
 # Process webhook event
@@ -119,33 +130,100 @@ def process_event(event_id):
 
     with get_connection() as conn:
         event = conn.execute(
-            "SELECT event_type, payload FROM events WHERE id = %s",
+            "SELECT source, event_type, payload FROM events WHERE id = %s",
             (event_id,)
         ).fetchone()
 
         if event is None:
             raise ValueError(f"Event not found: {event_id}")
 
-        event_type, payload = event
+        source, event_type, payload = event
         data = json.loads(payload)
 
-        logging.info("Event type: %s", event_type)
-        
+        logging.info("Source: %s | Event type: %s", source, event_type)
 
-        if event_type == "push":
-            logging.info(
-                "Processing GitHub push event for repository: %s",
-                data["repository"]["name"]
+        if source == "GitHub":
+
+            if event_type == "push":
+                logging.info(
+                    "Processing GitHub push event for repository: %s",
+                    data["repository"]["name"]
+                )
+
+            elif event_type == "star":
+                logging.info(
+                    "Processing GitHub star event for repository: %s",
+                    data["repository"]["name"]
+                )
+
+            else:
+                raise ValueError(f"Unsupported GitHub event: {event_type}")
+
+        elif source == "Razorpay":
+
+            if event_type in ("payment.captured", "payment.failed"):
+                entity = data.get("payload", {}).get(
+                    "payment", {}
+                ).get("entity", {})
+
+                payment_id = entity.get("id")
+                order_id = entity.get("order_id")
+
+                if not order_id:
+                    raise ValueError("Razorpay order ID is missing")
+
+                status = (
+                    "captured"
+                    if event_type == "payment.captured"
+                    else "failed"
+                )
+
+            elif event_type == "order.paid":
+                entity = data.get("payload", {}).get(
+                    "order", {}
+                ).get("entity", {})
+
+                order_id = entity.get("id")
+                payment_id = None
+                status = "paid"
+
+                if not order_id:
+                    raise ValueError("Razorpay order ID is missing")
+
+            else:
+                raise ValueError(f"Unsupported Razorpay event: {event_type}")
+
+            conn.execute(
+                """
+                INSERT INTO orders
+                (order_id, payment_id, amount, currency, status, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                ON CONFLICT (order_id)
+                DO UPDATE SET
+                    payment_id = COALESCE(EXCLUDED.payment_id, orders.payment_id),
+                    amount = EXCLUDED.amount,
+                    currency = EXCLUDED.currency,
+                    status = EXCLUDED.status,
+                    updated_at = EXCLUDED.updated_at
+                """,
+                (
+                    order_id,
+                    payment_id,
+                    entity.get("amount"),
+                    entity.get("currency"),
+                    status,
+                    datetime.now(timezone.utc).isoformat()
+                )
             )
 
-        elif event_type == "star":
             logging.info(
-                "Processing GitHub star event for repository: %s",
-                data["repository"]["name"]
+                "Razorpay order %s updated to %s",
+                order_id,
+                status
             )
 
         else:
-            raise ValueError(f"Unsupported event type: {event_type}")
+            raise ValueError(f"Unsupported source: {source}")
 
         conn.execute(
             "UPDATE events SET status = %s WHERE id = %s",
@@ -153,6 +231,7 @@ def process_event(event_id):
         )
 
     logging.info("Event processed successfully: %s", event_id)
+
 
 
 # Retry failed processing
@@ -310,7 +389,10 @@ async def receive_webhook(
 
 # Receive and store Razorpay webhook
 @app.post("/webhook/razorpay")
-async def receive_razorpay_webhook(request: Request):
+async def receive_razorpay_webhook(
+    request: Request,
+    background_tasks: BackgroundTasks
+):
 
     logging.info("Razorpay webhook request received")
 
@@ -384,6 +466,11 @@ async def receive_razorpay_webhook(request: Request):
             status_code=500,
             detail="Database error"
         )
+        # Schedule background processing
+    background_tasks.add_task(
+        process_with_retries,
+        event_id
+    )
 
     return {
         "message": "Razorpay webhook received and saved successfully",
