@@ -12,6 +12,7 @@ import razorpay
 from datetime import datetime, timezone
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, BackgroundTasks
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -59,11 +60,26 @@ if not DATABASE_URL:
 
 
 app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+       allow_origins=[
+        "http://" + "localhost:5500",
+        "http://" + "127.0.0.1:5500",
+        "https://" + "reliable-webhook-delivery-system.onrender.com"
+    ],
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "Authorization"]
+)
+
 app.mount(
     "/static",
     StaticFiles(directory="static"),
     name="static"
 )
+
+
 @app.get("/")
 def home():
     return FileResponse("static/index.html")
@@ -691,6 +707,7 @@ def get_order(order_id: str):
 
     return {"order": order}
 # Create a Razorpay test order
+@app.post("/create-order")
 @app.post("/create-razorpay-order")
 async def create_razorpay_order(request: Request):
 
