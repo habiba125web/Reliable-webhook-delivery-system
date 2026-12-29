@@ -1,26 +1,104 @@
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>Webhook Store</title>
+
     <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #f4f6f9;
+            color: #222;
+        }
+
+        header {
+            background: #1e293b;
+            color: white;
+            padding: 25px;
+            text-align: center;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 40px auto;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .product {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            max-width: 350px;
+            margin: auto;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+        }
+
+        button {
+            background: #2563eb;
+            color: white;
+            border: none;
+            padding: 12px 25px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+
+        button:hover {
+            background: #1d4ed8;
+        }
+
+        #message {
+            margin-top: 20px;
+            font-weight: bold;
+        }
+
+        footer {
+            text-align: center;
+            padding: 20px;
+            color: #64748b;
+            font-size: 14px;
+        }
+    </style>
 </head>
+
 <body>
 
-    <h1>Webhook Store</h1>
+    <header>
+        <h1>Webhook Store</h1>
+        <p>Simple and Secure Online Payments</p>
+    </header>
 
-    <div>
-        <h2>Test Product</h2>
-        <p>Price: ₹100</p>
-        <button onclick="buyProduct()">Buy Now</button>
+    <div class="container">
+
+        <h2>Our Products</h2>
+
+        <div class="product">
+            <h2>Test Product</h2>
+            <p>Experience secure online shopping.</p>
+            <h3>₹100</h3>
+
+            <button onclick="buyProduct()">Buy Now</button>
+        </div>
+
+        <p id="message"></p>
+
     </div>
-
-    <p id="message"></p>
 
     <script>
         async function buyProduct() {
+
             const message = document.getElementById("message");
             message.innerText = "Creating order...";
 
@@ -48,6 +126,7 @@
                     order_id: order.order_id,
 
                     handler: async function (payment) {
+
                         message.innerText = "Verifying payment...";
 
                         try {
@@ -106,6 +185,10 @@
             }
         }
     </script>
+
+    <footer>
+        © 2026 Webhook Store | Secure Payments Powered by Razorpay
+    </footer>
 
 </body>
 </html>
