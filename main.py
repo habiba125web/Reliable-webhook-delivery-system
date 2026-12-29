@@ -7,10 +7,13 @@ import hashlib
 import json
 import psycopg
 import time
+import razorpay
 
 from datetime import datetime, timezone
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, BackgroundTasks
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 
 # Logging configuration
@@ -33,7 +36,17 @@ RAZORPAY_WEBHOOK_SECRET = os.getenv(
     "RAZORPAY_WEBHOOK_SECRET", ""
 ).strip()
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "").strip()
+RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "").strip()
 
+if not RAZORPAY_KEY_ID:
+    raise ValueError("RAZORPAY_KEY_ID is missing")
+
+if not RAZORPAY_KEY_SECRET:
+    raise ValueError("RAZORPAY_KEY_SECRET is missing")
+razorpay_client = razorpay.Client(
+    auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET)
+)
 
 if not WEBHOOK_SECRET:
     raise ValueError("WEBHOOK_SECRET is missing")
@@ -46,11 +59,17 @@ if not DATABASE_URL:
 
 
 app = FastAPI()
-
-
+app.mount(
+    "/static",
+    StaticFiles(directory="static"),
+    name="static"
+)
 @app.get("/")
 def home():
-    return {"message": "Webhook Delivery System is running"}
+    return FileResponse("static/index.html")
+
+
+
 
 
 # Database connection
@@ -671,3 +690,85 @@ def get_order(order_id: str):
         )
 
     return {"order": order}
+# Create a Razorpay test order
+@app.post("/create-razorpay-order")
+async def create_razorpay_order(request: Request):
+
+    data = await request.json()
+
+    amount = data.get("amount")
+
+    if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Amount must be a positive integer in paise"
+        )
+
+    try:
+        razorpay_order = razorpay_client.order.create(
+            {
+                "amount": amount,
+                "currency": "INR"
+            }
+        )
+
+        order_id = razorpay_order["id"]
+
+        with get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO orders
+                (order_id, payment_id, amount, currency, status, updated_at)
+                VALUES (%s, NULL, %s, %s, %s, NOW())
+                """,
+                (order_id, amount, "INR", "created")
+            )
+
+        return {
+            "order_id": order_id,
+            "amount": amount,
+            "currency": "INR",
+            "key_id": RAZORPAY_KEY_ID
+        }
+
+    except Exception:
+        logging.exception("Razorpay order creation failed")
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to create Razorpay order"
+        )
+    # Verify Razorpay Checkout payment
+@app.post("/verify-razorpay-payment")
+async def verify_razorpay_payment(request: Request):
+
+    data = await request.json()
+
+    order_id = data.get("razorpay_order_id")
+    payment_id = data.get("razorpay_payment_id")
+    signature = data.get("razorpay_signature")
+
+    if not all([order_id, payment_id, signature]):
+        raise HTTPException(
+            status_code=400,
+            detail="Missing payment verification details"
+        )
+
+    try:
+        razorpay_client.utility.verify_payment_signature({
+            "razorpay_order_id": order_id,
+            "razorpay_payment_id": payment_id,
+            "razorpay_signature": signature
+        })
+
+        return {
+            "message": "Payment signature verified successfully",
+            "order_id": order_id,
+            "payment_id": payment_id
+        }
+
+    except Exception:
+        logging.exception("Razorpay payment signature verification failed")
+        raise HTTPException(
+            status_code=400,
+            detail="Payment verification failed"
+        )

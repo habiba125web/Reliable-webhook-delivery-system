@@ -1,0 +1,111 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Webhook Store</title>
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+</head>
+<body>
+
+    <h1>Webhook Store</h1>
+
+    <div>
+        <h2>Test Product</h2>
+        <p>Price: ₹100</p>
+        <button onclick="buyProduct()">Buy Now</button>
+    </div>
+
+    <p id="message"></p>
+
+    <script>
+        async function buyProduct() {
+            const message = document.getElementById("message");
+            message.innerText = "Creating order...";
+
+            try {
+                const response = await fetch("/create-razorpay-order", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({ amount: 10000 })
+                });
+
+                if (!response.ok) {
+                    throw new Error("Could not create order");
+                }
+
+                const order = await response.json();
+
+                const options = {
+                    key: order.key_id,
+                    amount: order.amount,
+                    currency: order.currency,
+                    name: "Webhook Store",
+                    description: "Test Product",
+                    order_id: order.order_id,
+
+                    handler: async function (payment) {
+                        message.innerText = "Verifying payment...";
+
+                        try {
+                            const result = await fetch(
+                                "/verify-razorpay-payment",
+                                {
+                                    method: "POST",
+                                    headers: {
+                                        "Content-Type": "application/json"
+                                    },
+                                    body: JSON.stringify(payment)
+                                }
+                            );
+
+                            const verification = await result.json();
+
+                            if (!result.ok) {
+                                throw new Error(verification.detail);
+                            }
+
+                            message.innerText =
+                                "Payment signature verified! Waiting for webhook confirmation.";
+
+                        } catch (error) {
+                            message.innerText = error.message;
+                        }
+                    },
+
+                    modal: {
+                        ondismiss: function () {
+                            message.innerText =
+                                "Checkout closed. Payment status not confirmed.";
+                        }
+                    },
+
+                    prefill: {
+                        name: "Test Customer"
+                    },
+
+                    theme: {
+                        color: "#3399cc"
+                    }
+                };
+
+                const checkout = new Razorpay(options);
+
+                checkout.on("payment.failed", function (response) {
+                    message.innerText =
+                        "Payment failed: " + response.error.description;
+                });
+
+                checkout.open();
+
+            } catch (error) {
+                message.innerText = error.message;
+            }
+        }
+    </script>
+
+</body>
+</html>
