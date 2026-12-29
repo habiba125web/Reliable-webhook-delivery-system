@@ -1,7 +1,6 @@
-
+```html
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -25,24 +24,43 @@
         header {
             background: #1e293b;
             color: white;
-            padding: 25px;
+            padding: 30px 20px;
             text-align: center;
         }
 
+        header h1 {
+            margin: 0 0 10px;
+        }
+
         .container {
-            max-width: 900px;
+            max-width: 1100px;
             margin: 40px auto;
             padding: 20px;
             text-align: center;
         }
 
+        .products {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 25px;
+            margin-top: 30px;
+        }
+
         .product {
             background: white;
-            padding: 30px;
+            padding: 30px 20px;
             border-radius: 12px;
-            max-width: 350px;
-            margin: auto;
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+        }
+
+        .product h3 {
+            margin-top: 0;
+        }
+
+        .price {
+            font-size: 23px;
+            font-weight: bold;
+            margin: 20px 0;
         }
 
         button {
@@ -59,14 +77,20 @@
             background: #1d4ed8;
         }
 
+        button:disabled {
+            background: #94a3b8;
+            cursor: not-allowed;
+        }
+
         #message {
-            margin-top: 20px;
+            margin-top: 30px;
             font-weight: bold;
+            min-height: 24px;
         }
 
         footer {
             text-align: center;
-            padding: 20px;
+            padding: 25px;
             color: #64748b;
             font-size: 14px;
         }
@@ -83,32 +107,75 @@
     <div class="container">
 
         <h2>Our Products</h2>
+        <p>Choose a product and complete your payment securely.</p>
 
-        <div class="product">
-            <h2>Test Product</h2>
-            <p>Experience secure online shopping.</p>
-            <h3>₹100</h3>
+        <div class="products">
 
-            <button onclick="buyProduct()">Buy Now</button>
+            <div class="product">
+                <h3>Test Product</h3>
+                <p>Experience secure online shopping.</p>
+                <div class="price">₹100</div>
+                <button onclick="buyProduct('Test Product', 10000, this)">
+                    Buy Now
+                </button>
+            </div>
+
+            <div class="product">
+                <h3>Premium Product</h3>
+                <p>A premium shopping experience.</p>
+                <div class="price">₹200</div>
+                <button onclick="buyProduct('Premium Product', 20000, this)">
+                    Buy Now
+                </button>
+            </div>
+
+            <div class="product">
+                <h3>Smart Product</h3>
+                <p>Designed for everyday convenience.</p>
+                <div class="price">₹300</div>
+                <button onclick="buyProduct('Smart Product', 30000, this)">
+                    Buy Now
+                </button>
+            </div>
+
+            <div class="product">
+                <h3>Ultimate Product</h3>
+                <p>Our ultimate test shopping package.</p>
+                <div class="price">₹500</div>
+                <button onclick="buyProduct('Ultimate Product', 50000, this)">
+                    Buy Now
+                </button>
+            </div>
+
         </div>
 
         <p id="message"></p>
 
     </div>
 
+    <footer>
+        © 2026 Webhook Store | Secure Payments Powered by Razorpay
+    </footer>
+
     <script>
-        async function buyProduct() {
+        async function buyProduct(productName, amount, button) {
 
             const message = document.getElementById("message");
+
             message.innerText = "Creating order...";
 
+            button.disabled = true;
+
             try {
-                const response = await fetch("/create-razorpay-order", {
+
+                const response = await fetch("/create-order", {
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json"
                     },
-                    body: JSON.stringify({ amount: 10000 })
+                    body: JSON.stringify({
+                        amount: amount
+                    })
                 });
 
                 if (!response.ok) {
@@ -122,14 +189,16 @@
                     amount: order.amount,
                     currency: order.currency,
                     name: "Webhook Store",
-                    description: "Test Product",
+                    description: productName,
                     order_id: order.order_id,
 
                     handler: async function (payment) {
 
-                        message.innerText = "Verifying payment...";
+                        message.innerText =
+                            "Verifying payment...";
 
                         try {
+
                             const result = await fetch(
                                 "/verify-razorpay-payment",
                                 {
@@ -144,14 +213,18 @@
                             const verification = await result.json();
 
                             if (!result.ok) {
-                                throw new Error(verification.detail);
+                                throw new Error(
+                                    verification.detail || "Payment verification failed"
+                                );
                             }
 
                             message.innerText =
                                 "Payment signature verified! Waiting for webhook confirmation.";
 
                         } catch (error) {
+
                             message.innerText = error.message;
+
                         }
                     },
 
@@ -159,6 +232,7 @@
                         ondismiss: function () {
                             message.innerText =
                                 "Checkout closed. Payment status not confirmed.";
+                            button.disabled = false;
                         }
                     },
 
@@ -167,28 +241,32 @@
                     },
 
                     theme: {
-                        color: "#3399cc"
+                        color: "#2563eb"
                     }
                 };
 
                 const checkout = new Razorpay(options);
 
                 checkout.on("payment.failed", function (response) {
+
                     message.innerText =
-                        "Payment failed: " + response.error.description;
+                        "Payment failed: " +
+                        response.error.description;
+
+                    button.disabled = false;
                 });
 
                 checkout.open();
 
             } catch (error) {
+
                 message.innerText = error.message;
+                button.disabled = false;
+
             }
         }
     </script>
 
-    <footer>
-        © 2026 Webhook Store | Secure Payments Powered by Razorpay
-    </footer>
-
 </body>
 </html>
+```
