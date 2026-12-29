@@ -158,115 +158,120 @@
     </footer>
 
     <script>
-        async function buyProduct(productName, amount, button) {
 
-            const message = document.getElementById("message");
+async function buyProduct(productName, amount, button) {
 
-            message.innerText = "Creating order...";
+    const message = document.getElementById("message");
 
-            button.disabled = true;
+    message.innerText = "Creating order...";
 
-            try {
+    button.disabled = true;
 
-                const response = await fetch("/create-order", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({
-                        amount: amount
-                    })
-                });
+    try {
 
-                if (!response.ok) {
-                    throw new Error("Could not create order");
-                }
+        const response = await fetch("/create-order", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                amount: amount
+            })
+        });
 
-                const order = await response.json();
+        if (!response.ok) {
+            throw new Error("Could not create order");
+        }
 
-                const options = {
-                    key: order.key_id,
-                    amount: order.amount,
-                    currency: order.currency,
-                    name: "Webhook Store",
-                    description: productName,
-                    order_id: order.order_id,
+        const order = await response.json();
 
-                    handler: async function (payment) {
+        const options = {
+            key: order.key_id,
+            amount: order.amount,
+            currency: order.currency,
+            name: "Webhook Store",
+            description: productName,
+            order_id: order.order_id,
 
-                        message.innerText =
-                            "Verifying payment...";
+            handler: async function (payment) {
 
-                        try {
+                message.innerText = "Verifying payment...";
 
-                            const result = await fetch(
-                                "/verify-razorpay-payment",
-                                {
-                                    method: "POST",
-                                    headers: {
-                                        "Content-Type": "application/json"
-                                    },
-                                    body: JSON.stringify(payment)
-                                }
-                            );
+                try {
 
-                            const verification = await result.json();
-
-                            if (!result.ok) {
-                                throw new Error(
-                                    verification.detail || "Payment verification failed"
-                                );
-                            }
-
-                            message.innerText =
-                                "Payment signature verified! Waiting for webhook confirmation.";
-
-                        } catch (error) {
-
-                            message.innerText = error.message;
-
+                    const result = await fetch(
+                        "/verify-razorpay-payment",
+                        {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/json"
+                            },
+                            body: JSON.stringify(payment)
                         }
-                    },
+                    );
 
-                    modal: {
-                        ondismiss: function () {
-                            message.innerText =
-                                "Checkout closed. Payment status not confirmed.";
-                            button.disabled = false;
-                        }
-                    },
+                    const verification = await result.json();
 
-                    prefill: {
-                        name: "Test Customer"
-                    },
-
-                    theme: {
-                        color: "#2563eb"
+                    if (!result.ok) {
+                        throw new Error(
+                            verification.detail || "Payment verification failed"
+                        );
                     }
-                };
-
-                const checkout = new Razorpay(options);
-
-                checkout.on("payment.failed", function (response) {
 
                     message.innerText =
-                        "Payment failed: " +
-                        response.error.description;
+                        "Payment signature verified! Waiting for webhook confirmation.";
+
+                } catch (error) {
+
+                    message.innerText = error.message;
+
+                } finally {
 
                     button.disabled = false;
-                });
 
-                checkout.open();
+                }
+            },
 
-            } catch (error) {
+            modal: {
+                ondismiss: function () {
+                    message.innerText =
+                        "Checkout closed. Payment status not confirmed.";
 
-                message.innerText = error.message;
-                button.disabled = false;
+                    button.disabled = false;
+                }
+            },
 
+            prefill: {
+                name: "Test Customer"
+            },
+
+            theme: {
+                color: "#2563eb"
             }
-        }
-    </script>
+        };
 
+        const checkout = new Razorpay(options);
+
+        checkout.on("payment.failed", function (response) {
+
+            message.innerText =
+                "Payment failed: " +
+                response.error.description;
+
+            button.disabled = false;
+        });
+
+        checkout.open();
+
+    } catch (error) {
+
+        message.innerText = error.message;
+
+        button.disabled = false;
+
+    }
+}
+
+</script>
 </body>
 </html>
-```
