@@ -627,3 +627,47 @@ def get_events(status: str = None):
         events = cursor.fetchall()
 
     return {"events": events}
+
+# Display all saved orders
+@app.get("/orders")
+def get_orders():
+
+    with get_connection() as conn:
+
+        cursor = conn.execute(
+            """
+            SELECT order_id, payment_id, amount, currency, status, updated_at
+            FROM orders
+            ORDER BY updated_at DESC
+            """
+        )
+
+        orders = cursor.fetchall()
+
+    return {"orders": orders}
+
+
+# Display a specific order
+@app.get("/orders/{order_id}")
+def get_order(order_id: str):
+
+    with get_connection() as conn:
+
+        cursor = conn.execute(
+            """
+            SELECT order_id, payment_id, amount, currency, status, updated_at
+            FROM orders
+            WHERE order_id = %s
+            """,
+            (order_id,)
+        )
+
+        order = cursor.fetchone()
+
+    if order is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Order not found"
+        )
+
+    return {"order": order}
