@@ -283,7 +283,10 @@ def process_event(event_id):
                     ),
                     amount = EXCLUDED.amount,
                     currency = EXCLUDED.currency,
-                    status = EXCLUDED.status,
+                    status = CASE
+                        WHEN orders.status = 'paid' THEN 'paid'
+                        ELSE EXCLUDED.status
+                    END,
                     updated_at = EXCLUDED.updated_at
                 """,
                 (

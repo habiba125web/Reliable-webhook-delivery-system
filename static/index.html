@@ -1,17 +1,14 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <title>Webhook Store</title>
-
     <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 
     <style>
-        * {
-            box-sizing: border-box;
-        }
+        * { box-sizing: border-box; }
 
         body {
             margin: 0;
@@ -25,10 +22,6 @@
             color: white;
             padding: 30px 20px;
             text-align: center;
-        }
-
-        header h1 {
-            margin: 0 0 10px;
         }
 
         .container {
@@ -49,11 +42,7 @@
             background: white;
             padding: 30px 20px;
             border-radius: 12px;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-        }
-
-        .product h3 {
-            margin-top: 0;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.08);
         }
 
         .price {
@@ -72,10 +61,6 @@
             font-size: 16px;
         }
 
-        button:hover {
-            background: #1d4ed8;
-        }
-
         button:disabled {
             background: #94a3b8;
             cursor: not-allowed;
@@ -85,6 +70,38 @@
             margin-top: 30px;
             font-weight: bold;
             min-height: 24px;
+        }
+
+        #orderStatus {
+            display: none;
+            max-width: 500px;
+            margin: 25px auto;
+            padding: 25px;
+            border-radius: 12px;
+            font-weight: bold;
+            background: white;
+            border: 2px solid #ddd;
+        }
+
+        #orderStatus.paid {
+            display: block;
+            color: #15803d;
+            background: #dcfce7;
+            border-color: #16a34a;
+        }
+
+        #orderStatus.failed {
+            display: block;
+            color: #b91c1c;
+            background: #fee2e2;
+            border-color: #dc2626;
+        }
+
+        #orderStatus.created {
+            display: block;
+            color: #92400e;
+            background: #fef3c7;
+            border-color: #d97706;
         }
 
         footer {
@@ -150,6 +167,12 @@
 
         <p id="message"></p>
 
+        <div id="orderStatus">
+            <h2 id="statusTitle">Payment Status</h2>
+            <p id="statusText"></p>
+            <p id="statusOrderId"></p>
+        </div>
+
     </div>
 
     <footer>
@@ -157,29 +180,96 @@
     </footer>
 
     <script>
+     function showOrderStatus(status, orderId) {
+    const section = document.getElementById("orderStatus");
+    section.style.display = "block";
+    section.className = status;
 
-async function buyProduct(productName, amount, button) {
+    document.getElementById("statusOrderId").innerText =
+        "Order ID: " + orderId;
 
-    const message = document.getElementById("message");
+    if (status === "paid") {
+        document.getElementById("statusTitle").innerText =
+            "Payment Successful!";
+        document.getElementById("statusText").innerText =
+            "Your payment has been received.";
+    } else if (status === "failed") {
+        document.getElementById("statusTitle").innerText =
+            "Payment Failed";
+        document.getElementById("statusText").innerText =
+            "Your payment could not be completed.";
+    } else {
+        document.getElementById("statusTitle").innerText =
+            "Payment Processing...";
+        document.getElementById("statusText").innerText =
+            "Waiting for payment confirmation.";
+    }
+}
 
-    message.innerText = "Creating order...";
+async function pollOrderStatus(orderId, button) {
+    const startTime = Date.now();
 
-    button.disabled = true;
+    showOrderStatus("created", orderId);
 
     try {
+        while (Date.now() - startTime < 20000) {
+            const response = await fetch(
+                "/orders/" + encodeURIComponent(orderId),
+                { cache: "no-store" }
+            );
 
-        const response = await fetch("/create-order", {
+            if (!response.ok) {
+                throw new Error("Could not fetch order status.");
+            }
+
+            const data = await response.json();
+
+            if (!data.order) {
+                throw new Error("Order not found.");
+            }
+
+            const status = data.order[4];
+
+            if (status === "paid" || status === "failed") {
+                showOrderStatus(status, orderId);
+                document.getElementById("message").innerText = "";
+                return;
+            }
+
+            await new Promise(resolve => setTimeout(resolve, 2000));
+        }
+
+        showOrderStatus("created", orderId);
+        document.getElementById("message").innerText =
+            "Payment is still processing. Please check again shortly.";
+
+    } catch (error) {
+        document.getElementById("message").innerText = error.message;
+    } finally {
+        button.disabled = false;
+        button.innerText = "Buy Now";
+    }
+}
+
+async function buyProduct(productName, amount, button) {
+    const message = document.getElementById("message");
+
+    button.disabled = true;
+    button.innerText = "Please wait...";
+    message.innerText = "";
+    document.getElementById("orderStatus").style.display = "none";
+
+    try {
+        const response = await fetch("/create-razorpay-order", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
             },
-            body: JSON.stringify({
-                amount: amount
-            })
+            body: JSON.stringify({ amount: amount })
         });
 
         if (!response.ok) {
-            throw new Error("Could not create order");
+            throw new Error("Could not create payment order.");
         }
 
         const order = await response.json();
@@ -192,85 +282,61 @@ async function buyProduct(productName, amount, button) {
             description: productName,
             order_id: order.order_id,
 
-            handler: async function (payment) {
-
-                message.innerText = "Verifying payment...";
-
+            handler: async function (paymentResponse) {
                 try {
+                    message.innerText = "Verifying payment...";
 
-                    const result = await fetch(
+                    const verifyResponse = await fetch(
                         "/verify-razorpay-payment",
                         {
                             method: "POST",
                             headers: {
                                 "Content-Type": "application/json"
                             },
-                            body: JSON.stringify(payment)
+                            body: JSON.stringify(paymentResponse)
                         }
                     );
 
-                    const verification = await result.json();
-
-                    if (!result.ok) {
-                        throw new Error(
-                            verification.detail || "Payment verification failed"
-                        );
+                    if (!verifyResponse.ok) {
+                        throw new Error("Payment verification failed.");
                     }
 
                     message.innerText =
-                        "Payment signature verified! Waiting for webhook confirmation.";
+                        "Payment verified. Waiting for webhook confirmation.";
+
+                    await pollOrderStatus(order.order_id, button);
 
                 } catch (error) {
-
                     message.innerText = error.message;
-
-                } finally {
-
                     button.disabled = false;
-
+                    button.innerText = "Buy Now";
                 }
             },
 
             modal: {
                 ondismiss: function () {
-                    message.innerText =
-                        "Checkout closed. Payment status not confirmed.";
-
+                    message.innerText = "Payment window closed.";
                     button.disabled = false;
+                    button.innerText = "Buy Now";
                 }
-            },
-
-            prefill: {
-                name: "Test Customer"
-            },
-
-            theme: {
-                color: "#2563eb"
             }
         };
 
-        const checkout = new Razorpay(options);
+        const razorpay = new Razorpay(options);
 
-        checkout.on("payment.failed", function (response) {
-
-            message.innerText =
-                "Payment failed: " +
-                response.error.description;
-
-            button.disabled = false;
+        razorpay.on("payment.failed", function () {
+            message.innerText = "Payment failed. Checking order status...";
+            pollOrderStatus(order.order_id, button);
         });
 
-        checkout.open();
+        razorpay.open();
 
     } catch (error) {
-
         message.innerText = error.message;
-
         button.disabled = false;
-
+        button.innerText = "Buy Now";
     }
 }
-
 </script>
 </body>
 </html>
