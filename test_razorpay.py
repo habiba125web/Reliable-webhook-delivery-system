@@ -14,7 +14,7 @@ secret = os.getenv("RAZORPAY_WEBHOOK_SECRET", "").strip()
 if not secret:
     raise ValueError("RAZORPAY_WEBHOOK_SECRET is missing from .env")
 
-BASE_URL = "http://127.0.0.1:8000/webhook/razorpay"
+BASE_URL="https://reliable-webhook-delivery-system.onrender.com/webhook/razorpay"
 
 events = [
     {
@@ -134,7 +134,7 @@ signature = hmac.new(
 ).hexdigest()
 
 request = Request(
-    BASE_URL,
+        BASE_URL,
     data=payload,
     headers={
         "Content-Type": "application/json",
