@@ -5,3 +5,4 @@ events.db
 webhook.log
 .env
 .vscode/
+.postman/.env/
